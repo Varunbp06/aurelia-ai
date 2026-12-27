@@ -119,6 +119,32 @@ async def cors_for_file_protocol(request, call_next):
     return apply_early_cors_headers(request, response)
 
 
+@app.middleware("http")
+async def demo_read_only_guard(request, call_next):
+    """Reject writes made with a demo token, whatever the endpoint."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+            try:
+                from jose import jwt as _jwt
+
+                payload = _jwt.decode(
+                    token, settings.secret_key, algorithms=[settings.algorithm]
+                )
+                if payload.get("demo") is True:
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Demo workspace is read-only. Changes are disabled."
+                        },
+                    )
+            except Exception:
+                # Invalid or expired tokens are handled by the endpoint auth.
+                pass
+    return await call_next(request)
+
+
 app.add_middleware(I18nMiddleware)
 
 app.add_middleware(SecurityHeadersMiddleware)

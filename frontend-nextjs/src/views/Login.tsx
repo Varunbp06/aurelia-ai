@@ -12,7 +12,8 @@ export const Login = () => {
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [bootstrapRequired, setBootstrapRequired] = useState(false);
-	const { login } = useAuth();
+	const [demoLoading, setDemoLoading] = useState(false);
+	const { login, openDemo } = useAuth();
 	const navigate = useNavigate();
 
 	useEffect(() => {
@@ -27,6 +28,21 @@ export const Login = () => {
 			})
 			.catch(() => setBootstrapRequired(false));
 	}, [navigate]);
+
+	const handleOpenDemo = async () => {
+		setError("");
+		setDemoLoading(true);
+		try {
+			await openDemo();
+			navigate("/");
+		} catch (err: unknown) {
+			const message =
+				err instanceof Error ? err.message : "Demo workspace is unavailable";
+			setError(message);
+		} finally {
+			setDemoLoading(false);
+		}
+	};
 
 	const handleLogin = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -292,6 +308,21 @@ export const Login = () => {
 							)}
 						</button>
 					</form>
+
+					<button
+						type="button"
+						onClick={handleOpenDemo}
+						disabled={demoLoading || loading}
+						className="btn-secondary"
+						style={{
+							width: "100%",
+							marginTop: "var(--space-4)",
+							padding: "var(--space-3) var(--space-4)",
+							fontSize: "var(--text-base)",
+						}}
+					>
+						{demoLoading ? t("login.demoLoading") : t("login.openDemo")}
+					</button>
 
 					<div
 						style={{
