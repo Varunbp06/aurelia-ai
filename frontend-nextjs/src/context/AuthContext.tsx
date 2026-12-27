@@ -34,6 +34,8 @@ interface AuthContextType {
 	admin: Admin | null;
 	token: string | null;
 	login: (email: string, password: string) => Promise<void>;
+	/** Enter the server-issued read-only demo workspace in one click. */
+	openDemo: () => Promise<void>;
 	logout: () => void;
 	register: (email: string, password: string, name: string) => Promise<void>;
 	isLoading: boolean;
@@ -286,6 +288,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	};
 
 	/**
+	 * Server-issued read-only demo: the backend returns a short-lived token for
+	 * the seeded sample workspace. Falling back to the local demo keeps the
+	 * page usable if the backend is unreachable.
+	 */
+	const openDemo = useCallback(async () => {
+		let response: Response;
+		try {
+			response = await fetch(`${API_BASE_URL}/api/admin/demo`, {
+				method: "POST",
+			});
+		} catch {
+			enterDemoSession("demo@aurelia.local");
+			return;
+		}
+		if (!response.ok) {
+			if (await isBackendUnavailableResponse(response)) {
+				enterDemoSession("demo@aurelia.local");
+				return;
+			}
+			const message = await parseErrorResponse(response);
+			throw new Error(message || "Demo workspace is unavailable");
+		}
+		const data = (await response.json()) as LoginResponseData;
+		setIsDemoMode(true);
+		localStorage.setItem(DEMO_MODE_KEY, "1");
+		persistSession(data);
+	}, [persistSession]);
+
+	/**
 	 * Frontend-only demo session: a synthetic admin identity stored locally.
 	 * Explicitly marked demo mode so the UI can disclose it. Never claims a
 	 * real account or authentication token.
@@ -340,7 +371,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 	return (
 		<AuthContext.Provider
-			value={{ admin, token, login, logout, register, isLoading, adminStatus, revalidate, isDemoMode }}
+			value={{ admin, token, login, openDemo, logout, register, isLoading, adminStatus, revalidate, isDemoMode }}
 		>
 			{children}
 		</AuthContext.Provider>

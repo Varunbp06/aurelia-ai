@@ -550,6 +550,160 @@ async def delete_admin_user(
     return {"ok": True}
 
 
+DEMO_EMAIL = "demo@aurelia.local"
+DEMO_TENANT_ID = "demo-tenant-aurelia"
+DEMO_KB_ID = "demo-kb-aurelia"
+DEMO_AGENT_ID = "agt_demo_sample"
+DEMO_TOKEN_MINUTES = 30
+
+
+@router.post("/demo", response_model=LoginResponse)
+async def open_demo(db: AsyncSession = Depends(get_db)):
+    """Issue a short-lived read-only token for the seeded sample workspace.
+
+    A new visitor can reach a populated dashboard in one click without a
+    password. The token carries a `demo: true` claim; middleware rejects every
+    non-GET request that uses it, so the workspace stays read-only even if a
+    write is attempted directly.
+    """
+    import secrets as _secrets
+    from datetime import timedelta
+    from models import Agent, KnowledgeBase, KbDocument, Tenant, WorkspaceQuota
+
+    ws = (
+        await db.execute(select(Workspace).where(Workspace.owner_email == DEMO_EMAIL))
+    ).scalar_one_or_none()
+    if ws is None:
+        ws = Workspace(name="Demo workspace", owner_email=DEMO_EMAIL)
+        db.add(ws)
+        await db.flush()
+
+    quota = (
+        await db.execute(
+            select(WorkspaceQuota).where(WorkspaceQuota.workspace_id == ws.id)
+        )
+    ).scalar_one_or_none()
+    if quota is None:
+        db.add(WorkspaceQuota(workspace_id=ws.id))
+
+    auth_service = AuthService(db)
+    demo_admin = (
+        await db.execute(select(AdminUser).where(AdminUser.email == DEMO_EMAIL))
+    ).scalar_one_or_none()
+    if demo_admin is None:
+        # Random password; never exposed or stored in the frontend.
+        demo_admin = AdminUser(
+            email=DEMO_EMAIL,
+            hashed_password=auth_service.hash_password(_secrets.token_urlsafe(32)),
+            name="Demo visitor",
+            role="admin",
+            is_active=True,
+            workspace_id=ws.id,
+        )
+        db.add(demo_admin)
+        await db.flush()
+    else:
+        demo_admin.is_active = True
+        demo_admin.workspace_id = ws.id
+
+    tenant = (
+        await db.execute(select(Tenant).where(Tenant.slug == "demo-sample"))
+    ).scalar_one_or_none()
+    if tenant is None:
+        tenant = Tenant(id=DEMO_TENANT_ID, name="Demo tenant", slug="demo-sample")
+        db.add(tenant)
+        await db.flush()
+
+    kb = (
+        await db.execute(select(KnowledgeBase).where(KnowledgeBase.id == DEMO_KB_ID))
+    ).scalar_one_or_none()
+    if kb is None:
+        kb = KnowledgeBase(
+            id=DEMO_KB_ID,
+            tenant_id=tenant.id,
+            name="Sample Handbook",
+            qdrant_collection="demo_kb_sample",
+        )
+        db.add(kb)
+        await db.flush()
+
+    agent = (
+        await db.execute(select(Agent).where(Agent.id == DEMO_AGENT_ID))
+    ).scalar_one_or_none()
+    if agent is None:
+        agent = Agent(
+            id=DEMO_AGENT_ID,
+            workspace_id=ws.id,
+            name="Sample Website Assistant",
+            description="Sample workspace agent with demo documents.",
+            system_prompt=(
+                "You are the sample assistant for the read-only Aurelia demo."
+            ),
+            model="demo-sample",
+            kb_id=kb.id,
+            kb_setup_completed=True,
+        )
+        db.add(agent)
+        await db.flush()
+
+    member = (
+        await db.execute(
+            select(AgentMember).where(
+                AgentMember.agent_id == agent.id,
+                AgentMember.admin_user_id == demo_admin.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if member is None:
+        db.add(
+            AgentMember(
+                agent_id=agent.id, admin_user_id=demo_admin.id, role="admin"
+            )
+        )
+
+    for filename, chunks in (
+        ("sample-leave-policy.md", 2),
+        ("sample-handbook.md", 2),
+        ("sample-faq.md", 1),
+    ):
+        doc = (
+            await db.execute(
+                select(KbDocument).where(
+                    KbDocument.kb_id == kb.id, KbDocument.filename == filename
+                )
+            )
+        ).scalar_one_or_none()
+        if doc is None:
+            db.add(
+                KbDocument(
+                    kb_id=kb.id,
+                    tenant_id=tenant.id,
+                    filename=filename,
+                    file_type="md",
+                    status="ready",
+                    chunk_count=chunks,
+                    file_size=1024,
+                )
+            )
+
+    await db.commit()
+
+    token = auth_service.create_access_token(
+        data={"sub": str(demo_admin.id), "demo": True},
+        expires_delta=timedelta(minutes=DEMO_TOKEN_MINUTES),
+    )
+    return LoginResponse(
+        access_token=token,
+        admin={
+            "id": demo_admin.id,
+            "email": demo_admin.email,
+            "name": demo_admin.name,
+            "role": demo_admin.role,
+            "is_demo": True,
+        },
+    )
+
+
 @router.post("/login", response_model=LoginResponse)
 async def login(
     request: Request, req: LoginRequest, db: AsyncSession = Depends(get_db)

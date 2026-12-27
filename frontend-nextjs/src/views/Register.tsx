@@ -14,7 +14,8 @@ export const Register = () => {
 	const [confirmPassword, setConfirmPassword] = useState("");
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
-	const { register } = useAuth();
+	const [demoLoading, setDemoLoading] = useState(false);
+	const { register, openDemo } = useAuth();
 	const navigate = useNavigate();
 
 	useEffect(() => {
@@ -29,6 +30,21 @@ export const Register = () => {
 				// Settings endpoint unreachable — allow the form; backend still validates.
 			});
 	}, [navigate]);
+
+	const handleOpenDemo = async () => {
+		setError("");
+		setDemoLoading(true);
+		try {
+			await openDemo();
+			navigate("/", { replace: true });
+		} catch (err: unknown) {
+			const message =
+				err instanceof Error ? err.message : "Demo workspace is unavailable";
+			setError(message);
+		} finally {
+			setDemoLoading(false);
+		}
+	};
 
 	const handleRegister = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -394,6 +410,21 @@ export const Register = () => {
 							)}
 						</button>
 					</form>
+
+					<button
+						type="button"
+						onClick={handleOpenDemo}
+						disabled={demoLoading || loading}
+						className="btn-secondary"
+						style={{
+							width: "100%",
+							marginTop: "var(--space-4)",
+							padding: "var(--space-3) var(--space-4)",
+							fontSize: "var(--text-base)",
+						}}
+					>
+						{demoLoading ? t("initialSetup.demoLoading") : t("initialSetup.openDemo")}
+					</button>
 
 					<div
 						role="status"

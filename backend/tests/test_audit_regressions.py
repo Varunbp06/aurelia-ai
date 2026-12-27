@@ -78,3 +78,33 @@ def test_memory_limiter_blocks_after_max_attempts(check):
     ip = f"203.0.113.{uuid.uuid4().int % 250}"
     results = [check(ip, 5, 300)[0] for _ in range(20)]
     assert results.count(True) == 5, f"{results.count(True)} of 20 attempts allowed, expected 5"
+
+
+@pytest.mark.asyncio
+async def test_demo_login_opens_populated_read_only_workspace(client):
+    """AUR-03: one click reaches the sample workspace; writes are refused."""
+    from jose import jwt
+    from config import settings
+
+    r = await client.post("/api/admin/demo")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    token = body["access_token"]
+    assert body["admin"]["is_demo"] is True
+    payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+    assert payload.get("demo") is True, "demo token must carry the demo claim"
+
+    headers = {"Authorization": f"Bearer {token}"}
+
+    me = await client.get("/api/admin/me", headers=headers)
+    assert me.status_code == 200, me.text
+    assert me.json()["email"] == "demo@aurelia.local"
+
+    agents = await client.get("/api/v1/agents", headers=headers)
+    assert agents.status_code == 200, agents.text
+    names = [a.get("name") for a in agents.json().get("agents", [])]
+    assert "Sample Website Assistant" in names, f"demo agent missing: {names}"
+
+    write = await client.post("/api/v1/agents", headers=headers, json={})
+    assert write.status_code == 403, f"demo write not blocked: {write.status_code} {write.text[:200]}"
+    assert "read-only" in write.text.lower()
