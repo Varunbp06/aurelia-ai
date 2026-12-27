@@ -173,8 +173,8 @@ class RedisService:
 
         except Exception as e:
             logger.error(f"Redis rate limit error: {e}")
-            # 出错时默认允许请求
-            return True, max_requests
+            # Let callers fall back to their in-memory limiter instead of failing open.
+            raise
 
     async def get_rate_limit_info(
         self,

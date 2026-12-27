@@ -390,7 +390,7 @@ class KbService:
         tenant = Tenant(
             id=str(uuid4()),
             name=f"Tenant for Agent {agent.name}",
-            slug=f"agent-{agent_id[:8]}",
+            slug=f"agent-{agent_id}",
         )
         session.add(tenant)
         await session.flush()
