@@ -36,9 +36,6 @@ def _check_login_rate_limit(
     history = _login_attempt_history[ip]
     while history and now - history[0] >= window_seconds:
         history.popleft()
-    if not history:
-        _login_attempt_history.pop(ip, None)
-        return True, 0
     if len(history) >= max_attempts:
         retry_after = int(window_seconds - (now - history[0])) + 1
         return False, max(retry_after, 1)
@@ -58,9 +55,6 @@ def _check_register_rate_limit(
     history = _login_attempt_history[f"register:{ip}"]
     while history and now - history[0] >= window_seconds:
         history.popleft()
-    if not history:
-        _login_attempt_history.pop(f"register:{ip}", None)
-        return True, 0
     if len(history) >= max_attempts:
         retry_after = int(window_seconds - (now - history[0])) + 1
         return False, max(retry_after, 1)
@@ -206,13 +200,29 @@ async def require_tenant_access(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ) -> str:
-    """Lightweight tenant check (exists + user context). Extend with membership later."""
+    """Allow only tenants whose knowledge base is bound to an agent the caller manages.
+
+    Unknown tenants and tenants owned by another workspace both return 404, so the
+    response cannot be used to test whether a tenant id exists.
+    """
     if not tenant_id:
         raise HTTPException(status_code=400, detail="tenant_id required")
-    from models import Tenant
+    from models import Agent, KnowledgeBase
 
-    result = await db.execute(select(Tenant).where(Tenant.id == tenant_id))
-    if not result.scalar_one_or_none():
+    query = (
+        select(Agent.id)
+        .join(KnowledgeBase, KnowledgeBase.id == Agent.kb_id)
+        .where(
+            KnowledgeBase.tenant_id == tenant_id,
+            Agent.workspace_id == current_user.workspace_id,
+        )
+    )
+    if current_user.role != "super_admin":
+        query = query.join(AgentMember, AgentMember.agent_id == Agent.id).where(
+            AgentMember.admin_user_id == current_user.id,
+            AgentMember.role == "admin",
+        )
+    if (await db.execute(query.limit(1))).first() is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
     return tenant_id
 
