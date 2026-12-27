@@ -1100,6 +1100,14 @@ def _import_scrapling_module():
         sys.modules["curl_cffi"] = curl_cffi_mock
         sys.modules["curl_cffi.requests"] = curl_cffi_requests_mock
 
+    # Mock readability if not installed (scrapling-service has its own requirements)
+    try:
+        import readability  # noqa: F401
+    except ImportError:
+        readability_mock = MagicMock()
+        readability_mock.Document = MagicMock()
+        sys.modules["readability"] = readability_mock
+
     # Use a unique module name to avoid conflicts
     module_name = f"scrapling_test_{id(_import_scrapling_module)}"
     scrapling_path = os.path.join(os.path.dirname(__file__), "../../scrapling-service/main.py")
